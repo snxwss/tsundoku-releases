@@ -4,6 +4,11 @@ Tsundoku is a Windows visual novel launcher, library manager, and playtime track
 
 All notable changes to Tsundoku are listed here. Newest first.
 
+## 1.8.1-beta — 2026-12-20
+
+- More contrast: unpicked options, search boxes and text fields now stand out clearly from the panel behind them, in both light and dark themes. Their text and placeholders are easier to read too.
+- In the light Stone scheme, the picked option and main buttons are now dark instead of a pale grey that looked switched off.
+
 ## 1.8.0-beta — 2026-12-20
 
 - **New look.** Tsundoku has been restyled while keeping its cozy feel:
