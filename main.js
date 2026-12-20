@@ -725,7 +725,7 @@ const SYNC_PREF_KEYS = [
   'vndbUsername', 'vndbToken',
   'uiLang',
 ];
-const SYNC_APPEARANCE_KEYS = ['palette', 'themeMode', 'autoLight', 'autoDark'];
+const SYNC_APPEARANCE_KEYS = ['palette', 'themeMode', 'autoLight', 'autoDark', 'autoSource'];
 
 function getSyncOpts(s) {
   return { library: true, hidden: true, preferences: true, appearance: true, history: true, ...(s.syncOptions || {}) };
@@ -2834,7 +2834,7 @@ ipcMain.handle('import-data', async () => {
   // API token) stay local.
   let settingsApplied = false;
   if (data && data.settings && typeof data.settings === 'object') {
-    const PREF_KEYS = ['themeMode', 'palette', 'autoLight', 'autoDark', 'cardSize', 'zoom',
+    const PREF_KEYS = ['themeMode', 'palette', 'autoLight', 'autoDark', 'autoSource', 'cardSize', 'zoom',
       'titleLang', 'nsfwHideLibrary', 'nsfwBlurLibrary', 'nsfwBlurBrowse',
       'nsfwBlurLibraryImages', 'nsfwBlurBrowseImages', 'browseNsfwFilter',
       'extremeContentWarnings', 'extremeContentShowWarning', 'hiddenTagsEnabled',

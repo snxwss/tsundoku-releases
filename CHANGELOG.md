@@ -4,6 +4,17 @@ Tsundoku is a Windows visual novel launcher, library manager, and playtime track
 
 All notable changes to Tsundoku are listed here. Newest first.
 
+## 1.8.0-beta — 2026-12-20
+
+- **New look.** Tsundoku has been restyled while keeping its cozy feel:
+  - One font throughout (Hanken Grotesk) with fewer, clearer text sizes. Nothing is tiny any more, and labels are no longer in all caps.
+  - Buttons are filled with a soft bottom edge instead of outlined, and they're easier to tell apart. Picked options look like pressed buttons.
+  - Cards, covers and popups share the same thin outline.
+  - Thinner, quieter scrollbars.
+  - The font now comes with the app, so Tsundoku looks the same offline.
+- The Auto theme can now follow sunrise and sunset. In Settings → Appearance, choose *Sunrise / sunset* under the Auto schedule. The times come from your PC's time zone, with no location access needed. The theme shortcut overrides it until the next sunrise or sunset. Manual times are still available.
+- The version number has moved from the top bar to Settings → About.
+
 ## 1.7.2-beta — 2026-09-19
 
 - Switching the interface language no longer changes how visual novel titles are shown. Titles follow only the *Title language* setting, as before 1.7.1.

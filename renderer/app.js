@@ -9,7 +9,7 @@ const ICONS = {
   search:   'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
   plus:     'M12 5v14M5 12h14',
   check:    'M5 12.5l4.5 4.5L19 7',
-  heart:    'M12 20s-7-4.4-9.3-8.2C1 8.6 2.5 5 6 5c2 0 3.2 1.3 4 2.5C10.8 6.3 12 5 14 5c3.5 0 5 3.6 3.3 6.8C19 15.6 12 20 12 20z',
+  heart:    'M12 20.5s-7.5-4.6-9.5-9C1 7.5 3.2 4.5 6.6 4.5c2.3 0 4 1.3 5.4 3.2 1.4-1.9 3.1-3.2 5.4-3.2 3.4 0 5.6 3 4.1 7-2 4.4-9.5 9-9.5 9z',
   clock:    'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2',
   sun:      'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19',
   moon:     'M20 14.5A8 8 0 0 1 9.5 4 7.5 7.5 0 1 0 20 14.5z',
@@ -473,9 +473,33 @@ function statusPill(status) {
 }
 
 // ── Theme / Palette ───────────────────────────────────────────────────────────
+// Auto can follow a manual schedule (default) or sunrise/sunset (renderer/sun.js).
+// Time zones with no known place (e.g. UTC) always use the manual schedule.
+const sunAvailable = () => !!Sun.times(new Date());
+const autoBySun = () => settings.autoSource === 'sun' && sunAvailable();
+// Top-bar toggle while following the sun: holds until the next sunrise/sunset.
+let sunFlip = null;
+try { sunFlip = JSON.parse(localStorage.getItem('tsund-sun-flip')); } catch {}
+function setSunFlip(v) {
+  sunFlip = v;
+  if (v) localStorage.setItem('tsund-sun-flip', JSON.stringify(v));
+  else localStorage.removeItem('tsund-sun-flip');
+}
+async function setAutoSource(src) {
+  setSunFlip(null);
+  await setSetting('autoSource', src);
+  applyTheme();
+  if (activeView === 'settings') renderSettingsSection(settingsSection);
+}
+
 // Resolve the effective light/dark theme from the chosen mode (handles 'auto').
 function effectiveTheme() {
   if (themeMode !== 'auto') return themeMode;
+  if (autoBySun()) {
+    const sun = Sun.state(new Date());
+    if (sunFlip && Date.now() < sunFlip.until) return sunFlip.theme;
+    return sun.up ? 'light' : 'dark';
+  }
   const toMin = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
   const d = new Date();
   const now = d.getHours() * 60 + d.getMinutes();
@@ -547,6 +571,7 @@ async function setBrowseLayout(v) {
 // settings.json (durable — the Chromium localStorage profile has proven
 // unreliable across builds, which is why "Auto" wasn't being remembered).
 function setThemeMode(mode) {
+  setSunFlip(null);
   themeMode = mode;
   localStorage.setItem('tsund-theme-mode', mode);
   window.api.writeSetting('themeMode', mode);
@@ -562,9 +587,15 @@ function setAutoTimes(light, dark) {
 
 // Top-bar sun/moon quick toggle. In a fixed mode it flips light↔dark. In Auto it
 // swaps the schedule (Light-from ↔ Dark-from) so the CURRENT effective theme flips
-// while staying on Auto, instead of dropping out of Auto entirely.
+// while staying on Auto, instead of dropping out of Auto entirely. When Auto follows
+// the sun, the flip lasts until the next sunrise or sunset.
 function toggleThemeShortcut() {
-  if (themeMode === 'auto') {
+  if (themeMode === 'auto' && autoBySun()) {
+    const { next } = Sun.state(new Date());
+    setSunFlip(sunFlip && Date.now() < sunFlip.until ? null
+      : { theme: theme === 'light' ? 'dark' : 'light', until: next || Date.now() + 86400000 });
+    applyTheme();
+  } else if (themeMode === 'auto') {
     const l = autoLight, d = autoDark;
     setAutoTimes(d, l); // swap → inverts which part of the day is light
     if (activeView === 'settings') renderSettingsSection(settingsSection);
@@ -777,7 +808,7 @@ function renderStats() {
       ${card(longestSession ? (formatPlaytime(longestSession.durationSeconds) || '—') : '—', 'Longest session', longestSession ? (longestSession.vnTitle || '') : 'no sessions yet')}
     </div>
     <div class="stats-bar-section">
-      <div class="stats-bar-label">LIBRARY BREAKDOWN</div>
+      <div class="stats-bar-label">Library breakdown</div>
       <div class="stats-bar">
         ${bkSegs.map(s => `<div class="stats-bar-seg" style="width:${s.pct}%;background:${s.color}" title="${s.label}: ${s.n}"></div>`).join('')}
       </div>
@@ -1033,25 +1064,25 @@ function renderSessionDetail(s) {
        ${sub ? `<div class="mv-sub">${escHtml(sub)}</div>` : ''}
      </div>`);
 
-  cell('DURATION', formatPlaytime(s.durationSeconds) || '—');
-  cell('CLOCK', `${clockTime(s.startedAt)} – ${clockTime(s.endedAt)}`);
+  cell('Duration', formatPlaytime(s.durationSeconds) || '—');
+  cell('Clock', `${clockTime(s.startedAt)} – ${clockTime(s.endedAt)}`);
 
   // Position within this title's own history, and the gap before it.
   const mine = (settings.sessions || [])
     .filter(x => x.vnId === s.vnId)
     .sort((a, b) => a.startedAt - b.startedAt);
   const idx = mine.findIndex(x => sessionKey(x) === sessionKey(s));
-  cell('SESSION', `${idx + 1} of ${mine.length}`, 'for this title');
-  cell('WHEN', longDate(s.startedAt), timeOfDay(s.startedAt));
+  cell('Session', `${idx + 1} of ${mine.length}`, 'for this title');
+  cell('When', longDate(s.startedAt), timeOfDay(s.startedAt));
 
   if (e) {
     const total = e.playtime_seconds || 0;
     if (total > 0) {
-      cell('SHARE', `${Math.round((s.durationSeconds / total) * 100)}%`, `of ${formatPlaytime(total)} total`);
+      cell('Share', `${Math.round((s.durationSeconds / total) * 100)}%`, `of ${formatPlaytime(total)} total`);
     }
     const avgSec = (e.length_minutes || 0) * 60;
     if (avgSec > 0 && total > 0) {
-      cell('PROGRESS', `${Math.round((total / avgSec) * 100)}%`, `of ~${Math.round(avgSec / 3600)}h average`);
+      cell('Progress', `${Math.round((total / avgSec) * 100)}%`, `of ~${Math.round(avgSec / 3600)}h average`);
     }
   }
 
@@ -1455,7 +1486,7 @@ function renderHome() {
     const pt       = formatPlaytime(cur.playtime_seconds);
     const lp       = formatLastPlayed(cur.last_played);
     const isRunning = runningVNIds.has(cur.id);
-    const kicker   = cur.last_played ? '▶ LAST PLAYED' : (cur.status === 'reading' ? '▶ CURRENTLY READING' : '▶ FROM YOUR LIBRARY');
+    const kicker   = cur.last_played ? '▶ Last played' : (cur.status === 'reading' ? '▶ Currently reading' : '▶ From your library');
     heroHtml = `
       <div class="hero2">
         <div class="hero2-cover">
@@ -1469,7 +1500,7 @@ function renderHome() {
             ${cur.developer ? `<span class="vr"></span><span>${escHtml(cur.developer)}</span>` : ''}
             ${pt ? `<span class="vr"></span><span>${pt} played</span>` : ''}
             ${lp ? `<span class="vr"></span><span>last played ${lp}</span>` : ''}
-            ${!pt && !lp ? `<span class="vr"></span><span>${onDev ? '● on device' : '○ not installed'}</span>` : ''}
+            ${!pt && !lp ? `<span class="vr"></span><span style="display:inline-flex;align-items:center;gap:6px">${onDev ? '<span class="dev-dot"></span>on device' : '<span class="dev-dot off"></span>not installed'}</span>` : ''}
           </div>
           <div class="hero2-actions">
             ${isRunning
@@ -1485,7 +1516,7 @@ function renderHome() {
     heroHtml = `
       <div class="hero2" style="align-items:center;justify-content:center;min-height:200px;">
         <div style="text-align:center">
-          <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:26px;margin-bottom:14px">Your pile awaits.</div>
+          <div style="font-weight:700;font-size:24px;margin-bottom:14px">Your pile awaits.</div>
           <div class="btn-pri" id="hero-action">${icon('browse', 16)} Browse VNDB</div>
         </div>
       </div>`;
@@ -1858,7 +1889,7 @@ function makeSGSection(iconHtml, label, count, items) {
         <div class="sg-play-overlay">
           <div class="sg-play-icon">${icon('play', 20, true)}</div>
         </div>
-        ${!onDev ? `<span style="position:absolute;bottom:7px;right:7px;z-index:4;font-family:'Space Mono',monospace;font-size:9px;font-weight:700;background:var(--panel);color:var(--faint);padding:2px 6px;border-radius:5px;border:1px solid var(--line-2)">not installed</span>` : ''}
+        ${!onDev ? `<span style="position:absolute;bottom:7px;right:7px;z-index:4;font-size:12px;font-weight:700;background:var(--panel);color:var(--faint);padding:2px 6px;border-radius:5px;border:1px solid var(--line-2)">not installed</span>` : ''}
       </div>
       <div class="sg-t">${escHtml(e.title)}</div>
       <div class="sg-m"><span>${metaLine}</span>${len ? `<span class="card-len">${escHtml(len)}</span>` : ''}</div>
@@ -1895,32 +1926,32 @@ function renderLibPreview(entry) {
 
   panel.innerHTML = `
     <div style="display:flex;justify-content:center;padding:14px 14px 0">
-      <div class="pv2${nsfw && settings.nsfwBlurLibrary ? ' nsfw-blur' : ''}" style="width:62%;aspect-ratio:2/3;border-radius:12px;border:2px solid var(--border);box-shadow:0 4px 0 var(--edge);overflow:hidden;flex-shrink:0">
+      <div class="pv2${nsfw && settings.nsfwBlurLibrary ? ' nsfw-blur' : ''}" style="width:62%;aspect-ratio:2/3;border-radius:12px;border:var(--card-line);box-shadow:var(--card-edge);overflow:hidden;flex-shrink:0">
         ${url
           ? `<img src="${escHtml(url)}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
-          : `<div style="width:100%;height:100%;background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:0.75rem;font-family:'Space Mono',monospace;">No Image</div>`}
+          : `<div style="width:100%;height:100%;background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;">No Image</div>`}
       </div>
     </div>
 
     <div class="pv-status" style="margin-top:10px">
       ${statusPill(status)}
-      ${rating ? `<span class="mono" style="font-size:11px;color:var(--mut)">★ ${rating}</span>` : ''}
+      ${rating ? `<span class="mono" style="font-size:12px;color:var(--mut)">★ ${rating}</span>` : ''}
       ${onDev
-        ? `<span class="mono" style="font-size:10px;color:var(--read-deep);margin-left:auto">● on device</span>`
-        : `<span class="mono" style="font-size:10px;color:var(--faint);margin-left:auto">○ not installed</span>`}
+        ? `<span class="mono" style="font-size:12px;color:var(--read-deep);margin-left:auto;display:inline-flex;align-items:center;gap:6px"><span class="dev-dot"></span>on device</span>`
+        : `<span class="mono" style="font-size:12px;color:var(--faint);margin-left:auto;display:inline-flex;align-items:center;gap:6px"><span class="dev-dot off"></span>not installed</span>`}
     </div>
 
     <div class="pv-title">${escHtml(entry.title)}</div>
     ${(settings.titleLang === 'kanji' && (entry.title_orig || entry.title_en)) ? `<div class="pv-alttitle">${escHtml(entry.title_orig || entry.title_en)}</div>` : ''}
 
     <div class="pv-meta">
-      ${yr  ? `<div class="m"><span class="mk">YEAR</span><span class="mv">${escHtml(yr)}</span></div>` : ''}
-      ${lenH ? `<div class="m"><span class="mk">LENGTH</span><span class="mv">${escHtml(lenH)}</span></div>` : ''}
-      ${dev ? `<div class="m" style="grid-column:1/-1"><span class="mk">DEVELOPER</span><span class="mv" style="font-size:12px">${escHtml(dev)}</span></div>` : ''}
-      ${entry.started_at ? `<div class="m"><span class="mk">STARTED</span><span class="mv" style="font-size:12px">${escHtml(formatDate(entry.started_at))}</span></div>` : ''}
-      ${entry.finished_at ? `<div class="m"><span class="mk">FINISHED</span><span class="mv" style="font-size:12px">${escHtml(formatDate(entry.finished_at))}</span></div>` : ''}
+      ${yr  ? `<div class="m"><span class="mk">Year</span><span class="mv">${escHtml(yr)}</span></div>` : ''}
+      ${lenH ? `<div class="m"><span class="mk">Length</span><span class="mv">${escHtml(lenH)}</span></div>` : ''}
+      ${dev ? `<div class="m" style="grid-column:1/-1"><span class="mk">Developer</span><span class="mv" style="font-size:12px">${escHtml(dev)}</span></div>` : ''}
+      ${entry.started_at ? `<div class="m"><span class="mk">Started</span><span class="mv" style="font-size:12px">${escHtml(formatDate(entry.started_at))}</span></div>` : ''}
+      ${entry.finished_at ? `<div class="m"><span class="mk">Finished</span><span class="mv" style="font-size:12px">${escHtml(formatDate(entry.finished_at))}</span></div>` : ''}
       <div class="m" style="grid-column:1/-1">
-        <span class="mk">STATUS</span>
+        <span class="mk">Status</span>
         <select class="pv-status-sel" id="pv-status-sel">
           ${STATUS_LIST.map(s =>
             `<option value="${s}" ${status === s ? 'selected' : ''}>${capitalize(s)}</option>`).join('')}
@@ -2920,7 +2951,7 @@ function renderWishlist() {
                   <div class="wish-alert-rel">${escHtml(r.patch ? 'Patch' : 'Release')}: ${escHtml(r.title)} ${r.released ? `· ${escHtml(r.released)}` : ''}</div>
                 `).join('')}
               </div>
-              ${a.releases.length ? `<span class="wish-alert-badge">NEW</span>` : ''}
+              ${a.releases.length ? `<span class="wish-alert-badge">New</span>` : ''}
             </div>`).join('')}
         </div>`;
       document.getElementById('wish-alert-dismiss')?.addEventListener('click', dismissWishlistAlerts);
@@ -3015,6 +3046,17 @@ function renderWishlist() {
   });
 }
 
+// Read-only counterpart of the manual time boxes: today's sunrise and sunset.
+function sunTimesHtml() {
+  const t = Sun.times(new Date());
+  if (t.polar) return `<div class="settings-sub">${t.polar === 'day' ? 'The sun stays up all day today' : 'The sun doesn’t rise today'}</div>`;
+  const hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  return `<div class="auto-time-row" title="${escHtml(t.city)}">
+            <div class="auto-time">Sunrise<span class="sun-time">${hm(t.rise)}</span></div>
+            <div class="auto-time">Sunset<span class="sun-time">${hm(t.set)}</span></div>
+          </div>`;
+}
+
 // ── SETTINGS ──────────────────────────────────────────────────────────────────
 function renderSettings() { renderSettingsSection(settingsSection); }
 
@@ -3024,6 +3066,7 @@ async function renderSettingsSection(section) {
 
   if (section === 'Appearance') {
     const zoom = settings.zoom || 100;
+    const bySun = autoBySun();
     content.innerHTML = `
       <div class="settings-section">
         <div class="settings-h">Appearance</div>
@@ -3039,10 +3082,18 @@ async function renderSettingsSection(section) {
 
         ${themeMode === 'auto' ? `
         <div class="settings-row">
-          <div><div class="settings-label">Auto schedule</div><div class="settings-sub">Light mode between these times — dark the rest of the day</div></div>
-          <div class="auto-time-row">
+          <div><div class="settings-label">Auto schedule</div><div class="settings-sub">${
+            bySun ? 'Light from sunrise to sunset, worked out from your device’s time zone'
+            : 'Light mode between these times — dark the rest of the day'}</div></div>
+          <div class="auto-sched">
+          ${sunAvailable() ? `<div class="settings-toggle">
+            <div class="stog-btn ${bySun ? 'on' : ''}" data-autosource="sun">Sunrise / sunset</div>
+            <div class="stog-btn ${bySun ? '' : 'on'}" data-autosource="manual">Manual</div>
+          </div>` : ''}
+          ${bySun ? sunTimesHtml() : `<div class="auto-time-row">
             <label class="auto-time">Light from<input type="text" id="auto-light" value="${autoLight}" placeholder="HH:MM" maxlength="5"></label>
             <label class="auto-time">Dark from<input type="text" id="auto-dark" value="${autoDark}" placeholder="HH:MM" maxlength="5"></label>
+          </div>`}
           </div>
         </div>` : ''}
 
@@ -3089,6 +3140,8 @@ async function renderSettingsSection(section) {
     document.getElementById('stog-light').addEventListener('click', () => setThemeMode('light'));
     document.getElementById('stog-dark').addEventListener('click', () => setThemeMode('dark'));
     document.getElementById('stog-auto').addEventListener('click', () => setThemeMode('auto'));
+    content.querySelectorAll('[data-autosource]').forEach(el =>
+      el.addEventListener('click', () => setAutoSource(el.dataset.autosource)));
     const isValidTime = v => { const m = v.match(/^(\d{1,2}):(\d{2})$/); return m && +m[1] < 24 && +m[2] < 60; };
     const fmtTimeInput = e => {
       const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
@@ -3337,9 +3390,9 @@ async function renderSettingsSection(section) {
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;flex-shrink:0;width:210px">
             <input type="text" id="vndb-user" placeholder="VNDB username" autocomplete="off" value="${escHtml(s.vndbUsername || '')}"
-              style="height:30px;background:var(--panel);border:1.5px solid var(--line-2);border-radius:9px;color:var(--ink);font-family:'Space Mono',monospace;font-size:12px;padding:0 10px;outline:none" />
+              style="height:30px;background:var(--panel);border:1.5px solid var(--line-2);border-radius:9px;color:var(--ink);font-size:12px;padding:0 10px;outline:none" />
             <input type="password" id="vndb-token" placeholder="API token (private lists)" autocomplete="off" value="${escHtml(s.vndbToken || '')}"
-              style="height:30px;background:var(--panel);border:1.5px solid var(--line-2);border-radius:9px;color:var(--ink);font-family:'Space Mono',monospace;font-size:12px;padding:0 10px;outline:none" />
+              style="height:30px;background:var(--panel);border:1.5px solid var(--line-2);border-radius:9px;color:var(--ink);font-size:12px;padding:0 10px;outline:none" />
             <div class="btn-sm pri" id="btn-vndb-fetch">${icon('plus', 12)} Fetch list</div>
           </div>
         </div>
@@ -3608,7 +3661,7 @@ async function renderSettingsSection(section) {
         <div class="settings-row">
           <div><div class="settings-label">Version</div><div class="settings-sub update-status" id="update-status-line"></div></div>
           <div style="display:flex;gap:8px;align-items:center">
-            <span style="font-family:'Space Mono',monospace;font-size:13px;font-weight:700;color:var(--ink)">${escHtml(String(version))}</span>
+            <span style="font-size:13px;font-weight:700;color:var(--ink)">${escHtml(String(version))}</span>
             ${IS_LINUX_ALPHA ? `<span class="platform-alpha" title="Linux support is early and less tested than Windows">Linux alpha</span>` : ''}
             <button class="btn-sm sec" id="btn-restart-update" style="display:none">Restart &amp; install</button>
             <button class="btn-sm pri" id="btn-check-update">Check for updates</button>
@@ -3616,23 +3669,23 @@ async function renderSettingsSection(section) {
         </div>
         ${installPath ? `<div class="settings-row">
           <div><div class="settings-label">Install location</div></div>
-          <div class="path-open" data-path="${escHtml(installPath)}" title="Open in Explorer" style="font-family:'Space Mono',monospace;font-size:11px;color:var(--accent-deep);word-break:break-all;cursor:pointer">${escHtml(installPath)}</div>
+          <div class="path-open" data-path="${escHtml(installPath)}" title="Open in Explorer" style="font-size:12px;color:var(--accent-deep);word-break:break-all;cursor:pointer">${escHtml(installPath)}</div>
         </div>` : ''}
         ${dataPath ? `<div class="settings-row">
           <div><div class="settings-label">Data location</div></div>
-          <div class="path-open" data-path="${escHtml(dataPath)}" title="Open in Explorer" style="font-family:'Space Mono',monospace;font-size:11px;color:var(--accent-deep);word-break:break-all;cursor:pointer">${escHtml(dataPath)}</div>
+          <div class="path-open" data-path="${escHtml(dataPath)}" title="Open in Explorer" style="font-size:12px;color:var(--accent-deep);word-break:break-all;cursor:pointer">${escHtml(dataPath)}</div>
         </div>` : ''}
         <div class="settings-row">
           <div><div class="settings-label">Releases</div><div class="settings-sub">Download builds &amp; changelog</div></div>
-          <div class="about-link" data-url="https://github.com/snxwss/tsundoku-releases/releases" style="font-family:'Space Mono',monospace;font-size:11.5px;font-weight:700;color:var(--accent-deep);cursor:pointer" title="Open in browser">github.com/snxwss/tsundoku-releases</div>
+          <div class="about-link" data-url="https://github.com/snxwss/tsundoku-releases/releases" style="font-size:12px;font-weight:700;color:var(--accent-deep);cursor:pointer" title="Open in browser">github.com/snxwss/tsundoku-releases</div>
         </div>
         <div class="settings-row">
           <div><div class="settings-label">VNDB</div><div class="settings-sub">All metadata sourced from vndb.org</div></div>
-          <div class="about-link" data-url="https://vndb.org" style="font-family:'Space Mono',monospace;font-size:11.5px;font-weight:700;color:var(--accent-deep);cursor:pointer" title="Open in browser">vndb.org</div>
+          <div class="about-link" data-url="https://vndb.org" style="font-size:12px;font-weight:700;color:var(--accent-deep);cursor:pointer" title="Open in browser">vndb.org</div>
         </div>
         <div class="settings-row">
           <div><div class="settings-label">Built with</div></div>
-          <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--mut)">Electron · VNDB API · JSON</div>
+          <div style="font-size:12px;color:var(--mut)">Electron · VNDB API · JSON</div>
         </div>
       </div>`;
     const checkBtn = document.getElementById('btn-check-update');
@@ -3890,7 +3943,7 @@ async function renderSettingsSection(section) {
               <div class="btn-sm sec" data-dz="cancel">Cancel</div>
               <div class="btn-sm sec dz-btn" data-dz="yes">${yesLabel}</div>
             </div>
-            <span style="font-size:11px;color:var(--coral-deep);font-weight:600">Are you sure?</span>
+            <span style="font-size:12px;color:var(--coral-deep);font-weight:600">Are you sure?</span>
           </div>`;
         ctrl.querySelector('[data-dz=cancel]').addEventListener('click', () => renderSettingsSection('System'));
         ctrl.querySelector('[data-dz=yes]').addEventListener('click', onYes);
@@ -3907,8 +3960,8 @@ async function renderSettingsSection(section) {
       await window.api.restoreDefaultSettings();
       // The renderer caches appearance in localStorage for first paint — clear it so
       // the defaults actually take effect.
-      ['tsund-theme-mode', 'tsund-palette', 'tsund-auto-light', 'tsund-auto-dark'].forEach(k => localStorage.removeItem(k));
-      themeMode = 'light'; palette = 'banana'; autoLight = '07:00'; autoDark = '19:00';
+      ['tsund-theme-mode', 'tsund-palette', 'tsund-auto-light', 'tsund-auto-dark', 'tsund-sun-flip'].forEach(k => localStorage.removeItem(k));
+      themeMode = 'light'; palette = 'banana'; autoLight = '07:00'; autoDark = '19:00'; sunFlip = null;
       settings = await window.api.getSettings().catch(() => settings);
       applyTheme(); applyCardSize(); applyZoom(); applyBrowseLayout();
       dzFlash = { id: 'dz-restore-ctrl', msg: 'Settings reset!' };
@@ -3934,8 +3987,8 @@ async function renderSettingsSection(section) {
             <div class="btn-sm sec" id="uninst-cancel">Cancel</div>
             <div class="btn-sm sec dz-btn" id="uninst-confirm1">Yes, uninstall</div>
           </div>
-          <span style="font-size:11px;color:var(--coral-deep);font-weight:600">Are you sure?</span>
-          <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mut);cursor:pointer;-webkit-app-region:no-drag">
+          <span style="font-size:12px;color:var(--coral-deep);font-weight:600">Are you sure?</span>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);cursor:pointer;-webkit-app-region:no-drag">
             <input type="checkbox" id="uninst-deldata" style="cursor:pointer" /> Also delete my library data
           </label>
         </div>`;
@@ -3952,7 +4005,7 @@ async function renderSettingsSection(section) {
               <div class="btn-sm sec" id="uninst-cancel2">Cancel</div>
               <div class="btn-sm sec dz-btn" id="uninst-confirm2">Yes, remove it</div>
             </div>
-            <span style="font-size:11px;color:var(--coral-deep);font-weight:600;text-align:right">${warn}</span>
+            <span style="font-size:12px;color:var(--coral-deep);font-weight:600;text-align:right">${warn}</span>
           </div>`;
         document.getElementById('uninst-cancel2').addEventListener('click', () => renderSettingsSection('System'));
         document.getElementById('uninst-confirm2').addEventListener('click', () => window.api.uninstallApp(deleteData));
@@ -3966,7 +4019,7 @@ async function renderSettingsSection(section) {
       if (ctrl) {
         const f = document.createElement('div');
         f.textContent = '✓ ' + dzFlash.msg;
-        f.style.cssText = 'font-size:11px;color:var(--read-deep);font-weight:600;margin-top:6px;text-align:right';
+        f.style.cssText = 'font-size:12px;color:var(--read-deep);font-weight:600;margin-top:6px;text-align:right';
         ctrl.appendChild(f);
         setTimeout(() => f.remove(), 4000);
       }
@@ -4168,16 +4221,16 @@ async function openModal(item, nav = null) {
     ${alttitle ? `<div class="modal-alttitle">${escHtml(alttitle)}</div>` : ''}
 
     <div class="modal-meta-grid">
-      <div class="modal-meta-cell"><div class="mk">YEAR</div><div class="mv">${escHtml(released)}</div></div>
-      <div class="modal-meta-cell"><div class="mk">LENGTH</div><div class="mv">${escHtml(lengthH)}</div></div>
-      <div class="modal-meta-cell"><div class="mk">SCORE</div><div class="mv">${rating ? '★ ' + rating : '—'}</div></div>
-      ${dev ? `<div class="modal-meta-cell" style="grid-column:1/-1"><div class="mk">DEVELOPER</div><div class="mv" style="font-size:13px">${escHtml(dev)}</div></div>` : ''}
-      ${entry.started_at ? `<div class="modal-meta-cell"><div class="mk">STARTED</div><div class="mv" style="font-size:13px">${escHtml(formatDate(entry.started_at))}</div></div>` : ''}
-      ${entry.finished_at ? `<div class="modal-meta-cell"><div class="mk">FINISHED</div><div class="mv" style="font-size:13px">${escHtml(formatDate(entry.finished_at))}</div></div>` : ''}
+      <div class="modal-meta-cell"><div class="mk">Year</div><div class="mv">${escHtml(released)}</div></div>
+      <div class="modal-meta-cell"><div class="mk">Length</div><div class="mv">${escHtml(lengthH)}</div></div>
+      <div class="modal-meta-cell"><div class="mk">Score</div><div class="mv">${rating ? '★ ' + rating : '—'}</div></div>
+      ${dev ? `<div class="modal-meta-cell" style="grid-column:1/-1"><div class="mk">Developer</div><div class="mv" style="font-size:13px">${escHtml(dev)}</div></div>` : ''}
+      ${entry.started_at ? `<div class="modal-meta-cell"><div class="mk">Started</div><div class="mv" style="font-size:13px">${escHtml(formatDate(entry.started_at))}</div></div>` : ''}
+      ${entry.finished_at ? `<div class="modal-meta-cell"><div class="mk">Finished</div><div class="mv" style="font-size:13px">${escHtml(formatDate(entry.finished_at))}</div></div>` : ''}
     </div>
 
     ${linksHtml ? `<div class="modal-links-row">
-      <div class="mk">LINKS</div>
+      <div class="mk">Links</div>
       <div class="modal-links">${linksHtml}<span id="m-store-links"></span></div>
     </div>` : ''}
 
@@ -4189,7 +4242,7 @@ async function openModal(item, nav = null) {
 
     ${inLib ? `
     <div class="modal-status-row">
-      <span class="modal-status-label">STATUS</span>
+      <span class="modal-status-label">Status</span>
       <select class="modal-status-sel" id="m-status">
         ${STATUS_LIST.map(s =>
           `<option value="${s}" ${(entry.status||'unplayed') === s ? 'selected' : ''}>${capitalize(s)}</option>`).join('')}
@@ -4324,7 +4377,7 @@ async function openModal(item, nav = null) {
         const cached = await window.api.getCachedChars(item.id).catch(() => null);
         if (token !== modalToken) return;
         if (cached && cached.length) { charsData = cached; renderChars(); }
-        else renderFetchError('m-characters', 'CHARACTERS', loadChars);
+        else renderFetchError('m-characters', 'Characters', loadChars);
       });
   }
 
@@ -4335,7 +4388,7 @@ async function openModal(item, nav = null) {
     if (!box) return;
     const blur = activeView === 'browse' ? settings.nsfwBlurBrowseImages : settings.nsfwBlurLibraryImages;
     box.innerHTML = `
-      <div class="mk">CHARACTERS</div>
+      <div class="mk">Characters</div>
       <div class="modal-chars-strip">
         <button class="char-arrow char-arrow-l" title="Scroll left" hidden>‹</button>
         <div class="modal-chars-row">
@@ -4384,7 +4437,7 @@ async function openModal(item, nav = null) {
     const blur = activeView === 'browse' ? settings.nsfwBlurBrowseImages : settings.nsfwBlurLibraryImages;
     box.innerHTML = `
       <div class="modal-steam-head">
-        <span class="mk">${onSteam ? 'STEAM' : 'SCREENSHOTS'}</span>
+        <span class="mk">${onSteam ? 'Steam' : 'Screenshots'}</span>
         ${onSteam ? `<span class="modal-link modal-steam-link" data-url="${escHtml(steamData.storeUrl)}">${icon('browse', 11)} View on Steam</span>` : ''}
       </div>
       ${shots.length ? `<div class="modal-steam-shots">${shots.map(s =>
@@ -4438,7 +4491,7 @@ async function openModal(item, nav = null) {
   function maybeRenderShotsError() {
     if (!steamFailed || !shotsFailed) return;
     if ((vndbShots && vndbShots.length) || (steamData && steamData.screenshots?.length)) return;
-    renderFetchError('m-steam', 'SCREENSHOTS', () => { steamFailed = false; shotsFailed = false; loadSteam(); loadVndbDetail(); });
+    renderFetchError('m-steam', 'Screenshots', () => { steamFailed = false; shotsFailed = false; loadSteam(); loadVndbDetail(); });
   }
   // Persist the screenshot list / store links for titles you own, so a later
   // failure (or just being offline) can still render them — the image FILES are
@@ -5117,11 +5170,6 @@ async function init() {
     const status = await window.api.vndbStatus().catch(() => null);
     badge.classList.toggle('hidden', !status || !status.throttled);
   }, 4000);
-
-  // Version in top bar
-  const version = await window.api.getVersion().catch(() => null);
-  const vEl = document.getElementById('tbar-version');
-  if (vEl && version) vEl.textContent = (/^beta\b/i.test(version) ? version : `v${version}`) + (IS_LINUX_ALPHA ? ' · Linux alpha' : '');
 
   renderWindowIcon();   // upgrade taskbar icon to the real 積 kanji (Windows)
 

@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tsundoku</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700;800&family=Hanken+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -18,7 +15,6 @@
       <div class="tbar-brand no-drag" id="home-brand">
         <div class="tbar-logo">tsundoku</div>
         <span class="tbar-jp">積ん読</span>
-        <span class="tbar-version" id="tbar-version"></span>
       </div>
       <nav class="tbar-nav no-drag">
         <div class="tnav on" data-view="home">Home</div>
@@ -52,7 +48,7 @@
       <div id="view-library" class="view shelf2">
         <div class="body2">
           <aside class="frail" id="lib-frail">
-            <div class="flbl">// FILTER</div>
+            <div class="flbl">Filter</div>
             <div class="fitem on" data-filter="all">
               <span class="sdot" style="background:var(--faint)"></span>
               <span>All</span>
@@ -84,19 +80,19 @@
               <span class="n" id="f-count-dropped">0</span>
             </div>
             <div class="fcoll-group" id="fcoll-group">
-              <div class="flbl">// COLLECTIONS</div>
+              <div class="flbl">Collections</div>
               <div id="fcoll-list"></div>
               <div id="fcoll-new-area">
                 <div class="fitem fcoll-new" id="fcoll-new">+ New collection</div>
               </div>
             </div>
             <div class="ftag-group">
-              <div class="flbl">// TAG</div>
+              <div class="flbl">Tag</div>
               <input id="lib-tag-filter" class="lib-tag-input" type="text" placeholder="Add a tag, press Enter…" />
               <div id="lib-tag-chips" class="lib-tag-chips"></div>
             </div>
             <div class="fsort-group">
-              <div class="flbl">// SORT</div>
+              <div class="flbl">Sort</div>
               <div class="fsort-item on" data-libsort="added">Recently added</div>
               <div class="fsort-item" data-libsort="played">Recently played</div>
               <div class="fsort-item" data-libsort="alpha">Alphabetical</div>
@@ -144,7 +140,7 @@
           </div>
           <div id="vndb-status-badge" class="vndb-status-badge hidden" title="VNDB is rate-limiting requests right now — searches and matches may be slow or fail; it clears on its own after a bit of idle time."></div>
           <div class="browse-sort-row">
-            <span class="browse-sort-lbl">SORT</span>
+            <span class="browse-sort-lbl">Sort</span>
             <div class="bchip on" data-sort="rating">Top Rated</div>
             <div class="bchip" data-sort="relevant">Most Relevant</div>
             <div class="bchip" data-sort="popular">Most Voted</div>
@@ -153,7 +149,7 @@
           </div>
           <div id="filter-drawer" class="filter-drawer hidden">
             <div class="filter-line">
-              <span class="browse-sort-lbl flbl-section">YEAR</span>
+              <span class="browse-sort-lbl flbl-section">Year</span>
               <div class="bchip decade-chip" data-from="1990" data-to="1999">90s</div>
               <div class="bchip decade-chip" data-from="2000" data-to="2009">2000s</div>
               <div class="bchip decade-chip" data-from="2010" data-to="2019">2010s</div>
@@ -163,9 +159,9 @@
               <input class="year-input" id="year-to" type="number" placeholder="To" min="1985" max="2030" />
             </div>
             <div class="filter-line">
-              <span class="browse-sort-lbl flbl-section">RATING</span>
+              <span class="browse-sort-lbl flbl-section">Rating</span>
               <input class="rating-input" id="rating-min" type="number" min="0" max="10" step="0.1" placeholder="min" />
-              <span class="browse-sort-lbl flbl-section" style="margin-left:14px">LENGTH</span>
+              <span class="browse-sort-lbl flbl-section" style="margin-left:14px">Length</span>
               <div class="bchip length-chip" data-length="1">V. short</div>
               <div class="bchip length-chip" data-length="2">Short</div>
               <div class="bchip length-chip" data-length="3">Medium</div>
@@ -173,9 +169,9 @@
               <div class="bchip length-chip" data-length="5">V. long</div>
             </div>
             <div class="filter-line">
-              <span class="browse-sort-lbl flbl-section">STUDIO</span>
+              <span class="browse-sort-lbl flbl-section">Studio</span>
               <input class="filter-input" id="filter-dev" type="text" placeholder="Developer name…" />
-              <span class="browse-sort-lbl flbl-section" style="margin-left:6px">TAG</span>
+              <span class="browse-sort-lbl flbl-section" style="margin-left:6px">Tag</span>
               <input class="filter-input" id="filter-tag" type="text" placeholder="Add a tag, press Enter…" />
               <span id="filter-tags" class="filter-tags"></span>
               <div class="bchip" id="allow-nsfw" title="Show 18+ titles in browse &amp; search">Allow 18+</div>
@@ -240,7 +236,7 @@
       <div id="view-settings" class="view">
         <div class="settings-wrap">
           <aside class="settings-aside">
-            <div class="settings-flbl">// SETTINGS</div>
+            <div class="settings-flbl">Settings</div>
             <div class="settings-nav-item on" data-section="Appearance">Appearance</div>
             <div class="settings-nav-item" data-section="Library">Library</div>
             <div class="settings-nav-item" data-section="Privacy">Privacy</div>
@@ -315,6 +311,8 @@
   </div><!-- /app -->
 </div><!-- /root -->
 <script src="i18n.js"></script>
+<script src="sun-zones.js"></script>
+<script src="sun.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
